@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>电磁参数计算平台_EM-Lab_v9</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/xlsx.full.min.js"></script>
+  <script defer src="vendor/papaparse.min.js"></script>
+  <script defer src="vendor/plotly.min.js"></script>
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="vendor/OrbitControls.js"></script>
+  <script defer src="vendor/lucide.min.js"></script>
+  <script defer src="palettes.js"></script>
+  <script defer src="physics.js"></script>
+  <script defer src="surface.js"></script>
+  <script defer src="vendor/fmin.js"></script>
+  <script defer src="dielectric.js"></script>
+  <script defer src="loss-surface.js"></script>
+  <script defer src="dielectric-ui.js"></script>
+  <script defer src="oblique-ui.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="filling.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./index.html"><span class="brand-symbol">em<span>↗</span></span><span>电磁参数计算平台<small>ELECTROMAGNETIC LAB / v9</small></span></a>
+    <div class="top-actions"><span class="model-badge"><span></span>单层介质 · PEC 背板</span><button id="model-info" class="icon-button" title="计算公式与口径" aria-label="计算公式与口径"><i data-lucide="book-open"></i></button><button id="export-xlsx" class="button dark"><i data-lucide="download"></i>导出计算结果</button></div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="section-label"><span>01 / 数据源</span><button id="clear-data" class="text-button" disabled title="清空当前会话中的数据"><i data-lucide="trash-2"></i>清空</button></div>
+      <label id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="导入电磁参数文件">
+        <span class="upload-icon"><i data-lucide="upload"></i></span><strong>拖入数据文件</strong><span>CSV / TXT / XLSX</span><span class="file-button">选择文件<i data-lucide="plus"></i></span>
+        <input id="file-input" type="file" accept=".csv,.txt,.tsv,.xlsx,.xls" multiple hidden>
+      </label>
+      <label class="field">当前数据集<select id="dataset"></select></label>
+      <div class="source-meta"><span id="source-count">— 个频点</span><span id="source-range">— GHz</span></div>
+      <button id="column-map" class="text-button mapping"><i data-lucide="columns-3"></i>列映射 / 频率单位</button>
+      <div class="divider"></div>
+      <div class="section-label">02 / 计算设置</div>
+      <label class="field">全局计算光速<select id="profile"><option value="approx" title="c = 300000000 m/s，传输线理论公式">c = 3×10⁸</option><option value="standard" title="c = 299792458 m/s">标准 c</option></select></label>
+      <label class="field">虚部数据约定<select id="sign"><option value="loss">损耗量 ε″、μ″</option><option value="signed">有符号虚部 Im(ε)、Im(μ)</option></select></label>
+      <div class="field-label">扫描厚度 <span>mm</span></div>
+      <div class="range-fields"><label><small>起始</small><input id="d-min" type="number" min="0.01" step="0.1" value="0.5"></label><span>–</span><label><small>终止</small><input id="d-max" type="number" min="0.01" step="0.1" value="6"></label></div>
+      <label class="field horizontal">厚度步长 <div class="input-unit"><input id="d-step" type="number" min="0.01" step="0.05" value="0.1"><span>mm</span></div></label>
+      <label class="field horizontal">有效吸收阈值 <div class="input-unit"><input id="threshold" type="number" max="-0.01" step="1" value="-10"><span>dB</span></div></label>
+      <button id="calculate" class="button primary full"><i data-lucide="refresh-cw"></i>重新计算</button>
+      <section class="filling-panel" aria-labelledby="filling-heading">
+        <div id="filling-heading" class="section-label">体积填充率计算</div>
+        <label class="field horizontal" for="paraffin-density">石蜡密度<span class="input-unit"><input id="paraffin-density" type="number" min="0" step="any" value="0.9" aria-describedby="filling-help filling-status"><span>g/cm³</span></span></label>
+        <label class="field horizontal" for="absorber-density">吸波剂密度<span class="input-unit"><input id="absorber-density" type="number" min="0" step="any" placeholder="请输入" aria-describedby="filling-help filling-status"><span>g/cm³</span></span></label>
+        <label class="field horizontal" for="absorber-wt">吸波剂质量分数<span class="input-unit"><input id="absorber-wt" type="number" min="0" max="100" step="any" placeholder="请输入" aria-describedby="filling-help filling-status"><span>wt%</span></span></label>
+        <p id="filling-help">按吸波剂与石蜡两相体积可加计算。质量分数以混合物总质量为基准。</p>
+        <p id="filling-status" role="status" aria-live="polite">填写吸波剂密度和质量分数后计算。</p>
+      </section>
+      <div class="palette-panel">
+        <div class="section-label"><span>03 / 图表配色</span><label class="reverse-colors"><input id="reverse-colors" type="checkbox">反转</label></div>
+        <div id="palette-options" class="palette-options" role="radiogroup" aria-label="图表配色"></div>
+        <label class="field line-width-field">曲线粗细 <span class="input-unit"><input id="line-width" type="number" min="0.5" max="8" step="0.1" value="1.8" aria-label="曲线粗细"><span>px</span></span></label>
+        <input id="line-width-slider" type="range" min="0.5" max="8" step="0.1" value="1.8" aria-label="曲线粗细滑动条">
+      </div>
+      <div class="sidebar-bottom"><button id="template" class="text-button"><i data-lucide="file-down"></i>数据模板</button><span>EM-Lab / v9</span></div>
+    </aside>
+    <main>
+      <div class="page-heading"><div><div class="eyebrow">MATERIAL ANALYSIS</div><h1 id="sample-title">电磁响应分析</h1></div><span id="compute-status" class="compute-status">就绪</span></div>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="metrics" aria-label="计算摘要">
+        <div><span>最小反射损耗 <small>RL min</small></span><strong id="metric-rl">—<small>dB</small></strong><p id="metric-location">—</p></div>
+        <div><span>最优吸收厚度 <small>d opt</small></span><strong id="metric-d">—<small>mm</small></strong><p>扫描网格内 RL 最低点</p></div>
+        <div><span>最大连续有效带宽 <small>EAB</small></span><strong id="metric-eab">—<small>GHz</small></strong><p id="metric-band">—</p></div>
+        <div><span>当前厚度的最优匹配 <small>|z in|</small></span><strong id="metric-z">—</strong><p id="metric-z-note">以 |Γ| 最小点为准</p></div>
+        <div class="filling-metric"><span>体积填充率 <small>vol%</small></span><strong id="metric-filling">—<small>vol%</small></strong><p id="metric-filling-note">待填写密度与质量分数</p></div>
+      </section>
+      <nav class="view-tabs" aria-label="分析视图">
+        <button class="active" data-view="rl"><i data-lucide="box"></i>反射损耗</button><button data-view="impedance"><i data-lucide="scan-line"></i>归一化输入阻抗</button><button data-view="smith"><i data-lucide="radar"></i>Smith 圆图</button><button data-view="material"><i data-lucide="activity"></i>材料参数</button><button data-view="cole"><i data-lucide="chart-scatter"></i>Cole–Cole</button><button data-view="loss"><i data-lucide="split"></i>损耗分解</button><button data-view="data"><i data-lucide="table-2"></i>数据表</button>
+      </nav>
+      <section id="empty-state" class="empty-state"><i data-lucide="folder-open"></i><strong>暂无数据</strong><button id="empty-import" class="button primary"><i data-lucide="upload"></i>导入数据</button></section>
+      <section class="analysis-toolbar"><div class="view-title"><span class="status-dot"></span><h2 id="chart-title">反射损耗 · 三维曲面</h2></div><div class="chart-actions"><label id="projection-control"><input id="projection" type="checkbox" checked>底面投影</label><button id="reset-camera" class="icon-button" title="重置视角" aria-label="重置视角"><i data-lucide="rotate-ccw"></i></button><button id="export-svg" class="icon-button" title="导出 SVG（二维图）" aria-label="导出 SVG"><i data-lucide="file-image"></i></button><button id="export-png" class="icon-button" title="导出 PNG" aria-label="导出 PNG"><i data-lucide="image-down"></i></button></div></section>
+      <section id="analysis-area" class="analysis-grid">
+        <div class="primary-plot"><div id="surface-wrap"><div id="surface-chart"></div><div class="surface-scale"><b>RL (dB)</b><div><span class="scale-ramp"></span><span id="scale-labels"></span></div></div><div id="surface-tooltip" hidden></div><span class="plot-corner">FREQUENCY × THICKNESS</span></div><div id="primary-chart" hidden></div><div id="data-view" hidden></div></div>
+        <aside id="detail-pane" class="detail-pane"><div class="detail-heading"><span>厚度切片</span><span class="pec-tag">PEC</span></div><div class="thickness-select"><input id="thickness-slider" type="range" min="0.5" max="6" step="0.1" value="2.5" aria-label="当前厚度"><div class="input-unit"><input id="selected-d" type="number" min="0.01" step="0.1" value="2.5" aria-label="当前厚度数值"><span>mm</span></div></div><div id="slice-chart"></div><div class="slice-stats"><span>RL min<strong id="slice-min">—</strong></span><span>连续 EAB<strong id="slice-eab">—</strong></span></div><div id="point-detail" class="point-detail"></div></aside>
+      </section>
+      <section id="material-view" hidden><div id="material-eps"></div><div id="material-mu"></div><div id="material-loss"></div><div id="material-alpha"></div></section>
+      <section id="cole-view" class="dielectric-section" hidden>
+        <div class="dielectric-heading"><span>ε′ / ε″</span><div class="dielectric-actions"><button id="cole-csv" class="text-button" title="导出 Cole–Cole 数据 CSV"><i data-lucide="download"></i>CSV</button><button id="cole-txt" class="text-button" title="导出 Cole–Cole 数据 TXT"><i data-lucide="file-text"></i>TXT</button></div></div>
+        <div id="cole-chart"></div>
+      </section>
+      <section id="loss-view" class="dielectric-section" hidden>
+        <form id="loss-form" class="loss-controls">
+          <label class="field">分解方法<select id="loss-mode"><option value="fit">复介电常数联合拟合</option><option value="measured">给定实测电导率</option></select></label>
+          <label id="loss-model-field" class="field">极化模型<select id="loss-model"><option value="auto" selected>自动选型（Debye / 共振）</option><option value="cole-cole">Cole–Cole 展宽弛豫</option><option value="debye">Debye 弛豫</option><option value="resonant">共振 + 弛豫</option></select></label>
+          <label id="loss-terms-field" class="field" hidden>弛豫项数<select id="loss-terms"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+          <label id="loss-resonances-field" class="field" hidden>Lorentz 共振项数<select id="loss-resonances"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option></select></label>
+          <label id="loss-sigma-field" class="field" hidden>σ / (S·m⁻¹)<input id="loss-sigma" type="number" min="0" step="any" placeholder="实测电导率"></label>
+          <button id="loss-run" class="button primary" type="submit"><i data-lucide="play"></i>开始分解</button>
+          <button id="loss-cancel" class="icon-button" type="button" title="取消拟合" aria-label="取消拟合" hidden><i data-lucide="square"></i></button>
+          <button id="loss-method" class="icon-button" type="button" title="分解模型、假设与参考文献" aria-label="分解模型、假设与参考文献"><i data-lucide="book-open"></i></button>
+          <span id="loss-status" role="status">待分解</span>
+        </form>
+        <div id="loss-message" class="loss-message" role="status">分解结果依赖所选模型与测量频段。</div>
+        <div id="loss-results" hidden>
+          <div class="loss-result-heading"><h3 id="loss-result-title">损耗贡献</h3><div class="dielectric-actions"><label><input id="loss-projection" type="checkbox" checked>平面投影</label><button id="loss-reset" class="icon-button" title="重置视角" aria-label="重置视角"><i data-lucide="rotate-ccw"></i></button><button id="loss-csv" class="text-button" title="导出 Origin XYZ 数据 CSV"><i data-lucide="download"></i>CSV</button><button id="loss-txt" class="text-button" title="导出 Origin XYZ 数据 TXT"><i data-lucide="file-text"></i>TXT</button><button id="loss-json" class="icon-button" title="导出模型参数和诊断 JSON" aria-label="导出模型参数和诊断 JSON"><i data-lucide="file-json"></i></button></div></div>
+          <div class="loss-main"><div class="loss-plot"><div class="loss-colorbar"><span>传导贡献比例</span><span id="loss-ramp"></span><div><span>0</span><span>1</span></div></div><div id="loss-3d"></div></div><aside class="loss-summary"><dl id="loss-stats"></dl><div id="loss-params"></div></aside></div>
+          <div class="loss-diagnostics"><div id="loss-contributions"></div><div id="loss-complex"></div></div>
+        </div>
+      </section>
+      <section class="scan-section"><div class="scan-heading"><div><h2>厚度扫描结果</h2><span id="scan-count">— 个厚度切片</span></div><button id="export-csv" class="text-button"><i data-lucide="download"></i>当前厚度 CSV</button></div><div class="scan-table-wrap"><table><thead><tr><th>厚度 / mm</th><th>RL min / dB</th><th>峰值频率 / GHz</th><th>连续 EAB / GHz</th><th>有效频段 / GHz</th><th>匹配 |z in|</th><th></th></tr></thead><tbody id="scan-body"></tbody></table></div></section>
+      <footer><span id="footer-source">数据仅在当前浏览器中处理</span><span id="footer-model">自由空间正入射 · 单层均匀介质 · 理想导体背板</span></footer>
+    </main>
+  </div>
+  <dialog id="mapping-dialog"><form id="mapping-form"><div class="dialog-title"><h2>数据列映射</h2><button type="button" class="icon-button close-dialog" aria-label="关闭"><i data-lucide="x"></i></button></div><label class="field">频率单位<select id="mapping-unit"><option>GHz</option><option>MHz</option><option>kHz</option><option>Hz</option></select></label><label class="field">数据起始行<input id="mapping-start" type="number" min="1" value="2"></label><div id="mapping-fields"></div><div class="preview-wrap"><table id="mapping-preview"></table></div><div id="mapping-error" class="error-text" role="alert"></div><button class="button primary full" type="submit">应用映射并计算</button></form></dialog>
+  <dialog id="formula-dialog"><div class="dialog-title"><h2>计算模型与公式</h2><button class="icon-button close-dialog" aria-label="关闭"><i data-lucide="x"></i></button></div><div class="formula-content"><p>模型：自由空间正入射、单层均匀材料、PEC 背板。ε、μ 均为相对复电磁参数，默认 ε = ε′ − jε″，μ = μ′ − jμ″。</p><dl><dt>归一化输入阻抗</dt><dd>z = Z<sub>in</sub>/Z₀ = √(μ/ε) tanh(jk₀d√(με))</dd><dt>反射系数 / 反射损耗</dt><dd>Γ = (z − 1)/(z + 1)；RL = 20 log₁₀|Γ|</dd><dt>损耗角正切 / 涡流系数</dt><dd>tan δ<sub>ε</sub> = ε″/ε′；tan δ<sub>μ</sub> = μ″/μ′<br>C₀ = μ″/(μ′² f<sub>GHz</sub>)，单位 GHz⁻¹</dd><dt>衰减常数</dt><dd>α = −(2πf/c) Im(√(με))，单位 m⁻¹</dd><dt>固有波阻抗模 / 匹配厚度</dt><dd>|η| = Z₀ |√(μ/ε)|；t<sub>m</sub> = c/(4f |√(με)|)</dd><dt>有效吸收带宽 EAB</dt><dd>满足 RL ≤ 阈值的最大连续频段。边界在相邻频点之间线性插值，仅报告测量频率覆盖范围。</dd></dl><h3>全局计算光速与传输线公式</h3><p>“c = 3×10⁸”使用 c=300000000 m/s；“标准 c”使用 c=299792458 m/s。两种选项使用同一套传输线理论公式，仅光速数值不同。内部先将频率换算为 Hz、厚度换算为 m，再计算 k₀=2πf/c。</p><p>正入射、斜入射、归一化输入阻抗和 Smith 图共用同一求解器及反射系数，0° 时 TE、TM 与正入射一致。衰减常数、波长、λ₀/4 和匹配厚度均使用所选光速。自由空间参考阻抗 Z₀ 固定为 376.7303135 Ω。</p><p>匹配厚度 tₘ 使用复折射率的模，是辅助估算值，不等同于严格传播相位匹配条件；最终 RL 直接由传输线公式求得。</p><p>所有最优值均限于输入频点与扫描厚度网格。虚部为负损耗或实部为零时会保留数据并提示；未定义结果显示为 “—”。</p></div></dialog>
+  <dialog id="loss-method-dialog"><div class="dialog-title"><h2>介电损耗分解</h2><button class="icon-button close-dialog" aria-label="关闭"><i data-lucide="x"></i></button></div><div class="formula-content">
+    <p>采用 ε* = ε′ − jε″，ε 为相对介电常数，ω = 2πf，ε₀ = 8.8541878128×10⁻¹² F/m。</p>
+    <dl><dt>Cole–Cole 展宽弛豫</dt><dd>ε* = ε∞ + Σ Δεₖ/[1 + (jωτₖ)<sup>1−αₖ</sup>] − jσ/(ωε₀)<br>α ∈ [0, 0.95]；α = 0 退化为 Debye<br>εp″ = −Im(Cole–Cole)；εc″ = σ/(ωε₀)</dd><dt>Debye 弛豫 + Lorentz 共振</dt><dd>ε* = ε∞ + Σ Δεₖ/(1 + jωτₖ)<br>+ Σ Aₗω₀ₗ²/(ω₀ₗ² − ω² + jγₗω)<br>− jσ/(ωε₀)<br>εp″ = −Im(Debye + Lorentz)；εc″ = σ/(ωε₀)</dd><dt>给定实测电导率</dt><dd>εc″ = σ / (ωε₀)<br>εp″ = εmeas″ − εc″</dd><dt>贡献比例与残差</dt><dd>传导比例 = εc″ / (εc″ + εp″)<br>带内比例 = ∫ εc″df / ∫(εc″ + εp″)df<br>拟合模式保留实测 − 模型残差；给定 σ 模式不对负残余裁零。</dd></dl>
+    <p>Cole–Cole 支持 1–3 项，每项独立拟合 α、τ、Δε，与 ε∞ 和 σ 一起联合拟合 ε′、ε″。α 越大，弛豫分布越宽；α 搜索上限为 0.95，避免 α→1 时与背景项严重混淆。使用同项数 Debye 最优解作为 α=0 的可行基准，加上 24 个初值搜索。纯 Cole–Cole 的实部仍单调下降，不能描述共振引起的实部回升。当前自动选型仍比较 Debye / Lorentz；Cole–Cole 是单独手动模型。</p>
+    <p>Debye 实部只能单调下降；共振模型可描述实部回升与多个损耗峰。自动选型比较 1–3 项 Debye 和 1 项 Debye + 1–3 项 Lorentz；结合 AICc、交错留出误差决定是否增加项数，再以全频段数据拟合。低于 0.3% 归一化误差时优先保留简单 Debye 模型。留出频点与相邻频点可能相关，不能替代独立重复实验。</p>
+    <p>联合最小二乘分别以实部、损耗的 RMS 归一化；非负 ε∞、Δε、A、σ，优化 τ、ω₀、γ/ω₀。使用多初值 Nelder–Mead 与非负线性最小二乘。超过 320 点时等索引抽样拟合，所有原始频点均计算和导出；三维轨迹最多显示 2400 点。Debye 峰搜索范围为测量下限/100 至上限×100，共振频率为下限/2 至上限×2，γ/ω₀ 为 0.06–4。</p>
+    <p>有限带宽内，传导与频段外极化尾部可能不可区分。拟合 σ 为模型有效值，不等同于独立测得的直流电导率；增加弛豫项不自动增加物理可信度。给定 σ 也假定其在该频段内不随频率变化。此处计算的是 ε″ 贡献，不能直接视为 RL 或吸收功率贡献。</p>
+    <p>三维坐标：X = 频率，Y = 极化损耗，Z = 传导损耗；颜色为传导比例。负残余点的比例无定义，图中使用色标起点颜色，导出比例为空。CSV、TXT 前三列即 Origin XYZ。Cole–Cole 保留实测数据，不强制拟合半圆。</p>
+    <h3>参考文献</h3><p>Cole KS, Cole RH. Dispersion and Absorption in Dielectrics I. Alternating Current Characteristics. J Chem Phys 9, 341–351 (1941). <a href="https://doi.org/10.1063/1.1750906" target="_blank" rel="noopener">doi:10.1063/1.1750906</a></p>
+    <p>Cheng S et al. Cu─X Bonds Regulated Conduction and Polarization Loss in Conductive Metal-Organic Framework Under Electromagnetic Field. Adv Sci 12, e08379 (2025), Eqs. 5–7. <a href="https://doi.org/10.1002/advs.202508379" target="_blank" rel="noopener">doi:10.1002/advs.202508379</a></p>
+    <p>共振极化方程参考 <a href="https://meep.readthedocs.io/en/latest/Materials/#material-dispersion" target="_blank" rel="noopener">Meep 官方文档：Material Dispersion</a>。本平台按 ε* = ε′ − jε″ 约定调整符号，并使用加性的 SI 电导项；未沿用 Meep 的电导参数定义。共振项只是有效色散模型，不能据此直接判定微观机制。</p>
+    <p>完整定义与导出列说明：<a href="LOSS_METHOD.md" target="_blank">LOSS_METHOD.md</a></p>
+  </div></dialog>
+</body>
+</html>
